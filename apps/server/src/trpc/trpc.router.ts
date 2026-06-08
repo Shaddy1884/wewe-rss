@@ -7,6 +7,7 @@ import { PrismaService } from '@server/prisma/prisma.service';
 import { statusMap } from '@server/constants';
 import { ConfigService } from '@nestjs/config';
 import { ConfigurationType } from '@server/configuration';
+import { WereadAuthService } from './weread-auth.service';
 
 @Injectable()
 export class TrpcRouter {
@@ -14,6 +15,7 @@ export class TrpcRouter {
     private readonly trpcService: TrpcService,
     private readonly prismaService: PrismaService,
     private readonly configService: ConfigService,
+    private readonly wereadAuthService: WereadAuthService,
   ) {}
 
   private readonly logger = new Logger(this.constructor.name);
@@ -59,7 +61,7 @@ export class TrpcRouter {
           nextCursor = nextItem.id;
         }
 
-        const disabledAccounts = this.trpcService.getBlockedAccountIds();
+        const disabledAccounts: string[] = [];
         return {
           blocks: disabledAccounts,
           items,
@@ -98,8 +100,6 @@ export class TrpcRouter {
           update: data,
           create: input,
         });
-        this.trpcService.removeBlockedAccount(id);
-
         return account;
       }),
     edit: this.trpcService.protectedProcedure
@@ -119,16 +119,44 @@ export class TrpcRouter {
           where: { id },
           data,
         });
-        this.trpcService.removeBlockedAccount(id);
         return account;
       }),
     delete: this.trpcService.protectedProcedure
       .input(z.string())
       .mutation(async ({ input: id }) => {
         await this.prismaService.account.delete({ where: { id } });
-        this.trpcService.removeBlockedAccount(id);
 
         return id;
+      }),
+    createWereadLoginSession:
+      this.trpcService.protectedProcedure.mutation(async () => {
+        try {
+          return await this.wereadAuthService.createLoginSession();
+        } catch (err: any) {
+          this.logger.log('createWereadLoginSession err: ', err);
+          throw new TRPCError({
+            code: 'INTERNAL_SERVER_ERROR',
+            message: err.message || '创建微信读书登录二维码失败',
+          });
+        }
+      }),
+    pollWereadLoginSession: this.trpcService.protectedProcedure
+      .input(
+        z.object({
+          sessionId: z.string().min(1),
+          otp: z.string().optional().default(''),
+        }),
+      )
+      .mutation(async ({ input: { sessionId, otp } }) => {
+        try {
+          return await this.wereadAuthService.pollLoginSession(sessionId, otp);
+        } catch (err: any) {
+          this.logger.log('pollWereadLoginSession err: ', err);
+          throw new TRPCError({
+            code: 'INTERNAL_SERVER_ERROR',
+            message: err.message || '微信读书扫码登录失败',
+          });
+        }
       }),
   });
 
@@ -403,17 +431,21 @@ export class TrpcRouter {
         }
       }),
 
-    createLoginUrl: this.trpcService.protectedProcedure.mutation(async () => {
-      return this.trpcService.createLoginUrl();
-    }),
-    getLoginResult: this.trpcService.protectedProcedure
+    validateCookie: this.trpcService.protectedProcedure
       .input(
         z.object({
-          id: z.string(),
+          cookie: z.string().min(1),
         }),
       )
-      .query(async ({ input }) => {
-        return this.trpcService.getLoginResult(input.id);
+      .mutation(async ({ input: { cookie } }) => {
+        const valid = await this.trpcService.validateCookie(cookie);
+        if (!valid) {
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: 'Cookie已失效，请重新获取',
+          });
+        }
+        return { valid: true };
       }),
   });
 

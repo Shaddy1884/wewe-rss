@@ -1,16 +1,16 @@
 <div align="center">
-<img src="https://raw.githubusercontent.com/cooderl/wewe-rss/main/assets/logo.png" width="80" alt="预览"/>
+<img src="https://raw.githubusercontent.com/cooderl/qzweread-rss/main/assets/logo.png" width="80" alt="预览"/>
 
-# [WeWe RSS](https://github.com/cooderl/wewe-rss)
+# [QZWeread RSS](https://github.com/cooderl/qzweread-rss)
 
 更优雅的微信公众号订阅方式。
 
-![主界面](https://raw.githubusercontent.com/cooderl/wewe-rss/main/assets/preview1.png)
+![主界面](https://raw.githubusercontent.com/cooderl/qzweread-rss/main/assets/preview1.png)
 </div>
 
 ## ✨ 功能
 
-- v2.x版本使用全新接口，更加稳定
+- v3.x版本直连微信读书API，内置Cookie自动续期，告别账号频繁失效
 - 支持微信公众号订阅（基于微信读书）
 - 获取公众号历史发布文章
 - 后台自动定时更新内容
@@ -33,61 +33,64 @@
 
 ## 🚀 部署
 
-### 一键部署
+### MySQL 部署
 
-- [Deploy on Zeabur](https://zeabur.com/templates/DI9BBD)
-- [Railway](https://railway.app/)
-- [Hugging Face部署参考](https://github.com/cooderl/wewe-rss/issues/32)
+1. 构建 MySQL 版镜像
 
-### Docker Compose 部署
+```sh
+docker build -t qzweread-rss:v3.0.0 --target qzweread-rss --progress=plain .
+```
 
-参考 [docker-compose.yml](https://github.com/cooderl/wewe-rss/blob/main/docker-compose.yml) 和 [docker-compose.sqlite.yml](https://github.com/cooderl/wewe-rss/blob/main/docker-compose.sqlite.yml)
+2. 创建 Docker 网络
 
-### Docker 命令启动
+```sh
+docker network create qzweread-network
+```
 
-#### MySQL (推荐)
-
-1. 创建docker网络
-   ```sh
-   docker network create wewe-rss
-   ```
-
-2. 启动 MySQL 数据库
-   ```sh
-   docker run -d \
-     --name db \
-     -e MYSQL_ROOT_PASSWORD=123456 \
-     -e TZ='Asia/Shanghai' \
-     -e MYSQL_DATABASE='wewe-rss' \
-     -v db_data:/var/lib/mysql \
-     --network wewe-rss \
-     mysql:8.3.0 --mysql-native-password=ON
-   ```
-
-3. 启动 Server
-   ```sh
-   docker run -d \
-     --name wewe-rss \
-     -p 4000:4000 \
-     -e DATABASE_URL='mysql://root:123456@db:3306/wewe-rss?schema=public&connect_timeout=30&pool_timeout=30&socket_timeout=30' \
-     -e AUTH_CODE=123567 \
-     --network wewe-rss \
-     cooderl/wewe-rss:latest
-   ```
-
-[Nginx配置参考](https://raw.githubusercontent.com/cooderl/wewe-rss/main/assets/nginx.example.conf)
-
-#### SQLite (不推荐)
+3. 启动 MySQL
 
 ```sh
 docker run -d \
-  --name wewe-rss \
-  -p 4000:4000 \
-  -e DATABASE_TYPE=sqlite \
-  -e AUTH_CODE=123567 \
-  -v $(pwd)/data:/app/data \
-  cooderl/wewe-rss-sqlite:latest
+  --name db \
+  -e MYSQL_ROOT_PASSWORD=123456 \
+  -e TZ='Asia/Shanghai' \
+  -e MYSQL_DATABASE='qzweread-rss' \
+  -v qzweread_db_data:/var/lib/mysql \
+  --network qzweread-network \
+  mysql:8.3.0 --mysql-native-password=ON
 ```
+
+4. 启动服务
+
+```sh
+docker compose -f docker-compose.yml up -d
+```
+
+`docker-compose.yml` 中的 `DATABASE_URL`、`AUTH_CODE`、`SERVER_ORIGIN_URL` 可按实际环境修改。
+
+### SQLite 部署
+
+1. 构建 SQLite 版镜像
+
+```sh
+docker build -t qzweread-rss-sqlite:v3.0.0 --target qzweread-rss-sqlite --progress=plain .
+```
+
+2. 创建数据目录
+
+```sh
+mkdir -p data
+```
+
+3. 启动服务
+
+```sh
+docker compose -f docker-compose.sqlite.yml up -d
+```
+
+SQLite 数据库文件会保存在 `./data/qzweread-rss.db`。重建容器不会删除该文件，迁移或备份时保留 `data` 目录即可。
+
+[Nginx配置参考](https://raw.githubusercontent.com/cooderl/qzweread-rss/main/assets/nginx.example.conf)
 
 ### 本地部署
 
@@ -97,7 +100,7 @@ docker run -d \
 
 ```shell
 # 需要提前声明环境变量,因为prisma会根据环境变量生成对应的数据库连接
-export DATABASE_URL="file:../data/wewe-rss.db"
+export DATABASE_URL="file:../data/qzweread-rss.db"
 export DATABASE_TYPE="sqlite"
 # 删除mysql相关文件,避免prisma生成mysql连接
 rm -rf apps/server/prisma
@@ -115,7 +118,7 @@ pnpm run start:server
 
 | 变量名                   | 说明                                                                    | 默认值                      |
 | ------------------------ | ----------------------------------------------------------------------- | --------------------------- |
-| `DATABASE_URL`           | **必填** 数据库地址，例如 `mysql://root:123456@127.0.0.1:3306/wewe-rss` | -                           |
+| `DATABASE_URL`           | **必填** 数据库地址，例如 `mysql://root:123456@127.0.0.1:3306/qzweread-rss` | -                           |
 | `DATABASE_TYPE`          | 数据库类型，使用 SQLite 时需填写 `sqlite`                               | -                           |
 | `AUTH_CODE`              | 服务端接口请求授权码，空字符或不设置将不启用 (`/feeds`路径不需要)       | -                           |
 | `SERVER_ORIGIN_URL`      | 服务端访问地址，用于生成RSS完整路径                                     | -                           |
@@ -124,21 +127,14 @@ pnpm run start:server
 | `CRON_EXPRESSION`        | 定时更新订阅源Cron表达式                                                | `35 5,17 * * *`             |
 | `UPDATE_DELAY_TIME`      | 连续更新延迟时间，减少被关小黑屋                                        | `60s`                       |
 | `ENABLE_CLEAN_HTML`      | 是否开启正文html清理                                                    | `false`                     |
-| `PLATFORM_URL`           | 基础服务URL                                                             | `https://weread.111965.xyz` |
-
-> **注意**: 国内DNS解析问题可使用 `https://weread.965111.xyz` 加速访问
-
-## 🔔 钉钉通知
-
-进入 wewe-rss-dingtalk 目录按照 README.md 指引部署
 
 ## 📱 使用方式
 
-1. 进入账号管理，点击添加账号，微信扫码登录微信读书账号。
-  
-   **注意不要勾选24小时后自动退出**
-   
-   <img width="400" src="./assets/preview2.png"/>
+1. 进入账号管理，点击添加账号，粘贴微信读书Cookie。
+
+   **Cookie获取方式**：在Chrome中打开 [weread.qq.com](https://weread.qq.com) 扫码登录 → F12 → Application → Cookies → weread.qq.com → 复制关键字段
+
+   系统内置**每30分钟自动续期**Cookie，告别账号频繁失效。
 
 
 2. 进入公众号源，点击添加，通过提交微信公众号分享链接，订阅微信公众号。
@@ -162,27 +158,27 @@ pnpm run start:server
    cp ./apps/web/.env.local.example ./apps/web/.env
    cp ./apps/server/.env.local.example ./apps/server/.env
    ```
-3. 执行 `pnpm install && pnpm run build:web && pnpm dev` 
-   
+3. 执行 `pnpm install && pnpm run build:web && pnpm dev`
+
    ⚠️ **注意：此命令仅用于本地开发，不要用于部署！**
-4. 前端访问 `http://localhost:5173`，后端访问 `http://localhost:4000`
+4. 前端访问 `http://localhost:5173`，后端访问 `http://localhost:4001`
 
 ## ⚠️ 风险声明
 
-为了确保本项目的持久运行，某些接口请求将通过 `weread.111965.xyz` 进行转发。请放心，该转发服务不会保存任何数据。
+v3.0起已移除第三方转发服务依赖，直连微信读书API。Cookie凭证仅存储在本地数据库中，不会发送给任何第三方。
 
 ## ❤️ 赞助
 
-如果觉得 WeWe RSS 项目对你有帮助，可以给我来一杯啤酒！
+如果觉得 QZWeread RSS 项目对你有帮助，可以给我来一杯啤酒！
 
 **PayPal**: [paypal.me/cooderl](https://paypal.me/cooderl)
 
 ## 👨‍💻 贡献者
 
-<a href="https://github.com/cooderl/wewe-rss/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=cooderl/wewe-rss" />
+<a href="https://github.com/cooderl/qzweread-rss/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=cooderl/qzweread-rss" />
 </a>
 
 ## 📄 License
 
-[MIT](https://raw.githubusercontent.com/cooderl/wewe-rss/main/LICENSE) @cooderl
+[MIT](https://raw.githubusercontent.com/cooderl/qzweread-rss/main/LICENSE) @cooderl

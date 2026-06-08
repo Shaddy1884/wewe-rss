@@ -78,7 +78,7 @@ const Feeds = () => {
     for (const link of wxsLinks) {
       console.log('add wxsLink', link);
       const res = await getMpInfo({ wxsLink: link });
-      if (res[0]) {
+      if (res[0] && res[0].id) {
         const item = res[0];
         await addFeed({
           id: item.id,
@@ -93,6 +93,10 @@ const Feeds = () => {
           description: `公众号 ${item.name}`,
         });
         await queryUtils.article.list.reset();
+      } else if (res[0] && !res[0].id) {
+        toast.error('添加失败', {
+          description: '无法从文章链接识别公众号，请检查链接是否正确',
+        });
       } else {
         toast.error('添加失败', { description: '请检查链接是否正确' });
       }
@@ -121,7 +125,7 @@ const Feeds = () => {
     let opmlContent = `<?xml version="1.0" encoding="UTF-8"?>
     <opml version="2.0">
       <head>
-        <title>WeWeRSS 所有订阅源</title>
+        <title>QZWereadRSS 所有订阅源</title>
       </head>
       <body>
     `;
@@ -136,7 +140,7 @@ const Feeds = () => {
     const blob = new Blob([opmlContent], { type: 'text/xml;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = 'WeWeRSS-All.opml';
+    link.download = 'QZWereadRSS-All.opml';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -146,7 +150,7 @@ const Feeds = () => {
     <>
       <div className="h-full flex justify-between">
         <div className="w-64 p-4 h-full">
-          <div className="pb-4 flex justify-between align-middle items-center">
+          <div className="pb-4 flex justify-between align-middle items-center gap-2">
             <Button
               color="primary"
               size="sm"
@@ -237,7 +241,7 @@ const Feeds = () => {
                     <Tooltip
                       content={
                         inProgressHistoryMp?.id === currentMpInfo.id
-                          ? `正在获取第${inProgressHistoryMp.page}页...`
+                          ? `正在获取历史文章...`
                           : `历史文章需要分批次拉取，请耐心等候，频繁调用可能会导致一段时间内不可用`
                       }
                       color={

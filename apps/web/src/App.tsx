@@ -5,6 +5,7 @@ import Accounts from './pages/accounts';
 import { BaseLayout } from './layouts/base';
 import { TrpcProvider } from './provider/trpc';
 import ThemeProvider from './provider/theme';
+import { RequireAuth } from './components/RequireAuth';
 
 function App() {
   return (
@@ -13,9 +14,30 @@ function App() {
         <TrpcProvider>
           <Routes>
             <Route path="/" element={<BaseLayout />}>
-              <Route index element={<Feeds />} />
-              <Route path="/feeds/:id?" element={<Feeds />} />
-              <Route path="/accounts" element={<Accounts />} />
+              <Route
+                index
+                element={
+                  <RequireAuth>
+                    <Feeds />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/feeds/:id?"
+                element={
+                  <RequireAuth>
+                    <Feeds />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/accounts"
+                element={
+                  <RequireAuth>
+                    <Accounts />
+                  </RequireAuth>
+                }
+              />
               <Route path="/login" element={<Login />} />
             </Route>
           </Routes>

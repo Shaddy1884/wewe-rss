@@ -1,47 +1,29 @@
-version: '3.9'
-
 services:
-  db:
-    image: mysql:8.3.0
-    command: --mysql-native-password=ON
-    environment:
-      # 请修改为自己的密码
-      MYSQL_ROOT_PASSWORD: 123456
-      TZ: 'Asia/Shanghai'
-      MYSQL_DATABASE: 'wewe-rss'
-    # ports:
-    #   - 13306:3306
-    volumes:
-      - db_data:/var/lib/mysql
-    healthcheck:
-      test: ['CMD', 'mysqladmin', 'ping', '-h', 'localhost']
-      timeout: 45s
-      interval: 10s
-      retries: 10
-
-  app:
-    image: cooderl/wewe-rss:latest
+  qzweread-rss:
+    image: qzweread-rss:v3.0.0
+    container_name: qzweread-rss
     ports:
-      - 4000:4000
-    depends_on:
-      db:
-        condition: service_healthy
+      - 4001:4001
+    restart: unless-stopped
     environment:
-      # 数据库连接地址
-      - DATABASE_URL=mysql://root:123456@db:3306/wewe-rss?schema=public&connect_timeout=30&pool_timeout=30&socket_timeout=30
+      # === 必填 ===
+      # 数据库连接地址（通过容器名 db 连接 MySQL）
+      - DATABASE_URL=mysql://root:123456@db:3306/qzweread-rss?schema=public&connect_timeout=30&pool_timeout=30&socket_timeout=30
       # 服务接口请求授权码
-      - AUTH_CODE=123567
+      - AUTH_CODE=123456
+      # === 可选 ===
       # 提取全文内容模式
-      # - FEED_MODE=fulltext
-      # 定时更新订阅源Cron表达式
-      # - CRON_EXPRESSION=35 5,17 * * *
-      # 服务接口请求限制，每分钟请求次数
-      # - MAX_REQUEST_PER_MINUTE=60
-      # 外网访问时，需设置为服务器的公网 IP 或者域名地址
-      # - SERVER_ORIGIN_URL=http://localhost:4000
+      - FEED_MODE=fulltext
+      # 是否开启正文html清理
+      - ENABLE_CLEAN_HTML=true
+      # 定时更新订阅源Cron表达式（默认每天5:35和17:35）
+      - CRON_EXPRESSION=35 5,17 * * *
+      # 每分钟最大请求次数
+      - MAX_REQUEST_PER_MINUTE=20
+      # 外网访问地址（生成RSS链接用，不需要则留空或注释掉）
+      # - SERVER_ORIGIN_URL=http://192.168.8.4:4001
 
 networks:
-  wewe-rss:
-
-volumes:
-  db_data:
+  default:
+    external: true
+    name: qzweread-network

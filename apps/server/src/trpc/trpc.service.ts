@@ -1,21 +1,19 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ConfigurationType } from '@server/configuration';
-import { defaultCount, statusMap } from '@server/constants';
+import { statusMap } from '@server/constants';
 import { PrismaService } from '@server/prisma/prisma.service';
 import { TRPCError, initTRPC } from '@trpc/server';
 import Axios, { AxiosInstance } from 'axios';
-import dayjs from 'dayjs';
-import timezone from 'dayjs/plugin/timezone';
-import utc from 'dayjs/plugin/utc';
+import { extractWrSkey, extractWrVid } from './weread-cookie.util';
+import { parseWechatArticleMetadata } from './wechat-mp.util';
 
-dayjs.extend(utc);
-dayjs.extend(timezone);
+const WEREAD_BASE = 'https://weread.qq.com';
+const WEREAD_MOBILE_BASE = 'https://i.weread.qq.com';
 
-/**
- * 读书账号每日小黑屋
- */
-const blockedAccountsMap = new Map<string, string[]>();
+const WEREAD_UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36';
+const WEREAD_MOBILE_UA = 'WeRead/5.3.4 (iPhone; iOS 14.1; Scale/2.00)';
 
 @Injectable()
 export class TrpcService {
@@ -39,88 +37,99 @@ export class TrpcService {
     private readonly prismaService: PrismaService,
     private readonly configService: ConfigService,
   ) {
-    const { url } =
-      this.configService.get<ConfigurationType['platform']>('platform')!;
     this.updateDelayTime =
       this.configService.get<ConfigurationType['feed']>(
         'feed',
       )!.updateDelayTime;
 
-    this.request = Axios.create({ baseURL: url, timeout: 15 * 1e3 });
-
-    this.request.interceptors.response.use(
-      (response) => {
-        return response;
-      },
-      async (error) => {
-        this.logger.log('error: ', error);
-        const errMsg = error.response?.data?.message || '';
-
-        const id = (error.config.headers as any).xid;
-        if (errMsg.includes('WeReadError401')) {
-          // 账号失效
-          await this.prismaService.account.update({
-            where: { id },
-            data: { status: statusMap.INVALID },
-          });
-          this.logger.error(`账号（${id}）登录失效，已禁用`);
-        } else if (errMsg.includes('WeReadError429')) {
-          //TODO 处理请求频繁
-          this.logger.error(`账号（${id}）请求频繁，打入小黑屋`);
-        }
-
-        const today = this.getTodayDate();
-
-        const blockedAccounts = blockedAccountsMap.get(today);
-
-        if (Array.isArray(blockedAccounts)) {
-          if (id) {
-            blockedAccounts.push(id);
-          }
-          blockedAccountsMap.set(today, blockedAccounts);
-        } else if (errMsg.includes('WeReadError400')) {
-          this.logger.error(`账号（${id}）处理请求参数出错`);
-          this.logger.error('WeReadError400: ', errMsg);
-          // 10s 后重试
-          await new Promise((resolve) => setTimeout(resolve, 10 * 1e3));
-        } else {
-          this.logger.error("Can't handle this error: ", errMsg);
-        }
-
-        return Promise.reject(error);
-      },
-    );
+    this.request = Axios.create({ timeout: 15 * 1e3 });
   }
 
-  removeBlockedAccount = (vid: string) => {
-    const today = this.getTodayDate();
+  // ========== Cookie helpers ==========
 
-    const blockedAccounts = blockedAccountsMap.get(today);
-    if (Array.isArray(blockedAccounts)) {
-      const newBlockedAccounts = blockedAccounts.filter((id) => id !== vid);
-      blockedAccountsMap.set(today, newBlockedAccounts);
+  /**
+   * Make an authenticated request to WeRead's internal web API.
+   * Cookie is sent directly (no relay proxy).
+   */
+  private async wereadGet(
+    path: string,
+    cookie: string,
+    params?: Record<string, any>,
+  ) {
+    const url = `${WEREAD_BASE}${path}`;
+    return this.request.get(url, {
+      headers: {
+        Cookie: cookie,
+        'User-Agent': WEREAD_UA,
+        Accept: 'application/json, text/plain, */*',
+      },
+      params,
+    });
+  }
+
+  private async wereadMobileGet(
+    path: string,
+    cookie: string,
+    params?: Record<string, any>,
+  ) {
+    const vid = extractWrVid(cookie);
+    const skey = extractWrSkey(cookie);
+    if (!vid || !skey) {
+      throw new Error('微信读书 Cookie 缺少 wr_vid 或 wr_skey');
     }
-  };
 
-  private getTodayDate() {
-    return dayjs.tz(new Date(), 'Asia/Shanghai').format('YYYY-MM-DD');
+    const url = `${WEREAD_MOBILE_BASE}${path}`;
+    return this.request.get(url, {
+      headers: {
+        Cookie: cookie,
+        Cookies: 'wr_logined=1',
+        skey,
+        vid,
+        'User-Agent': WEREAD_MOBILE_UA,
+        Accept: 'application/json, text/plain, */*',
+      },
+      params: {
+        synckey: Math.floor(Date.now() / 1e3),
+        ...params,
+      },
+    });
   }
 
-  getBlockedAccountIds() {
-    const today = this.getTodayDate();
-    const disabledAccounts = blockedAccountsMap.get(today) || [];
-    this.logger.debug('disabledAccounts: ', disabledAccounts);
-    return disabledAccounts.filter(Boolean);
+  /**
+   * Check if a cookie string is still valid by calling the shelf sync endpoint.
+   * Returns true if the cookie works, false if 401/expired.
+   */
+  async validateCookie(cookie: string): Promise<boolean> {
+    try {
+      const res = await this.wereadGet('/web/shelf/sync', cookie, {
+        userVid: '',
+        synckey: 0,
+      });
+      const data = res.data;
+      if (data && data.errcode === undefined) {
+        return true;
+      }
+      // errcode present means the request was rejected
+      const errMsg = data?.errmsg || '';
+      if (errMsg.includes('登录') || errMsg.includes('过期')) {
+        return false;
+      }
+      return !data?.errcode;
+    } catch (err: any) {
+      if (err.response?.status === 401 || err.response?.status === 403) {
+        return false;
+      }
+      this.logger.error('validateCookie error:', err.message);
+      return false;
+    }
   }
+
+  // ========== Account management ==========
 
   private async getAvailableAccount() {
-    const disabledAccounts = this.getBlockedAccountIds();
     const account = await this.prismaService.account.findMany({
       where: {
         status: statusMap.ENABLE,
-        NOT: {
-          id: { in: disabledAccounts },
-        },
       },
       take: 10,
     });
@@ -132,68 +141,175 @@ export class TrpcService {
     return account[Math.floor(Math.random() * account.length)];
   }
 
-  async getMpArticles(mpId: string, page = 1, retryCount = 3) {
+  // ========== Article fetching (WeRead direct API) ==========
+
+  /**
+   * Fetch one page of articles from WeRead API.
+   * Uses cursor-based pagination: `offset` is the timestamp of the last article
+   * from the previous page. Use `offset=0` for the most recent articles.
+   *
+   * Returns the articles AND the next cursor for pagination.
+   */
+  async getMpArticles(
+    mpId: string,
+    offset: number | string = 0,
+    retryCount = 3,
+  ): Promise<{
+    articles: { id: string; title: string; picUrl: string; publishTime: number }[];
+    nextOffset: number;
+    hasMore: boolean;
+  }> {
     const account = await this.getAvailableAccount();
 
     try {
-      const res = await this.request
-        .get<
-          {
-            id: string;
-            title: string;
-            picUrl: string;
-            publishTime: number;
-          }[]
-        >(`/api/v2/platform/mps/${mpId}/articles`, {
-          headers: {
-            xid: account.id,
-            Authorization: `Bearer ${account.token}`,
-          },
-          params: {
-            page,
-          },
-        })
-        .then((res) => res.data)
-        .then((res) => {
-          this.logger.log(
-            `getMpArticles(${mpId}) page: ${page} articles: ${res.length}`,
-          );
-          return res;
-        });
-      return res;
-    } catch (err) {
-      this.logger.error(`retry(${4 - retryCount}) getMpArticles  error: `, err);
+      const data = await this.fetchMpArticlesData(account.token, mpId, offset);
+      // Handle WeRead error responses
+      if (data?.errcode || data?.errCode) {
+        const errMsg = data?.errmsg || data?.errMsg || '';
+        this.logger.error(
+          `WeRead API error for account ${account.id}: ${errMsg}`,
+        );
+        if (errMsg.includes('登录') || errMsg.includes('过期')) {
+          await this.prismaService.account.update({
+            where: { id: account.id },
+            data: { status: statusMap.INVALID },
+          });
+          this.logger.error(`账号（${account.id}）Cookie已过期，已标记失效`);
+        }
+        throw new Error(`WeRead API error: ${errMsg}`);
+      }
+
+      const reviews: any[] = data?.reviews || [];
+      const articles = this.extractArticlesFromReviews(reviews);
+
+      // Calculate next cursor for pagination
+      let nextOffset = 0;
+      if (reviews.length > 0) {
+        const minTime = Math.min(
+          ...reviews.map(
+            (r: any) =>
+              r.createTime ||
+              r?.review?.createTime ||
+              r?.review?.mpInfo?.time ||
+              0,
+          ),
+        );
+        nextOffset = minTime;
+      }
+
+      // clearAll === 1 means no more articles, < 10 reviews also means end
+      const clearAll = data?.clearAll || 0;
+      const hasMore = clearAll === 0 && reviews.length >= 10;
+
+      this.logger.log(
+        `getMpArticles(${mpId}) offset: ${offset} articles: ${articles.length} hasMore: ${hasMore}`,
+      );
+
+      return { articles, nextOffset, hasMore };
+    } catch (err: any) {
+      // HTTP 401/403 may be caused by various reasons, not necessarily cookie expiry.
+      // Only log it here; the errcode-based check above handles genuine cookie expiration.
+      if (err.response?.status === 401 || err.response?.status === 403) {
+        this.logger.warn(
+          `账号（${account.id}）收到HTTP ${err.response.status}，将在重试时切换账号`,
+        );
+      }
+
+      // Handle HTTP 429 (rate limited)
+      if (err.response?.status === 429) {
+        this.logger.warn(
+          `账号（${account.id}）被限流(HTTP 429)，将在重试时切换账号`,
+        );
+      }
+
+      this.logger.error(
+        `retry(${4 - retryCount}) getMpArticles error: `,
+        err.message,
+      );
       if (retryCount > 0) {
-        return this.getMpArticles(mpId, page, retryCount - 1);
+        // Wait briefly before retry to allow rate limits to clear
+        if (err.response?.status === 429) {
+          await new Promise((resolve) => setTimeout(resolve, 5 * 1e3));
+        }
+        return this.getMpArticles(mpId, offset, retryCount - 1);
       } else {
         throw err;
       }
     }
   }
 
-  async refreshMpArticlesAndUpdateFeed(mpId: string, page = 1) {
-    const articles = await this.getMpArticles(mpId, page);
+  private async fetchMpArticlesData(
+    cookie: string,
+    mpId: string,
+    offset: number | string,
+  ) {
+    try {
+      const res = await this.wereadGet('/web/mp/articles', cookie, {
+        bookId: mpId,
+        offset,
+      });
+      const data = res.data;
+      const articles = this.extractArticlesFromReviews(data?.reviews || []);
+      if (articles.length > 0 || !mpId.startsWith('MP_WXS_')) {
+        return data;
+      }
+    } catch (err: any) {
+      this.logger.warn(
+        `web mp articles failed for ${mpId}: ${err.message}, trying mobile api`,
+      );
+    }
 
-    if (articles.length > 0) {
+    const mobileRes = await this.wereadMobileGet('/book/articles', cookie, {
+      bookId: mpId,
+      count: 20,
+      offset,
+    });
+    return mobileRes.data;
+  }
+
+  private extractArticlesFromReviews(reviews: any[]) {
+    return reviews.flatMap((r: any) => {
+      const subReviews: any[] = r?.subReviews || [];
+      const reviewItems = subReviews.length > 0 ? subReviews : [r];
+      return reviewItems.map((item: any) => {
+        const info = item?.review?.mpInfo || item?.mpInfo || {};
+        return {
+          id: info.originalId || '',
+          title: info.title || '',
+          picUrl: info.picUrl || info.cover || '',
+          publishTime: info.time || item?.review?.createTime || 0,
+        };
+      });
+    });
+  }
+
+  async refreshMpArticlesAndUpdateFeed(mpId: string) {
+    const { articles, hasMore } = await this.getMpArticles(mpId, 0);
+
+    // Filter out articles with empty IDs (malformed responses)
+    const validArticles = articles.filter((a) => a.id);
+
+    if (validArticles.length > 0) {
       let results;
       const { type } =
         this.configService.get<ConfigurationType['database']>('database')!;
       if (type === 'sqlite') {
-        // sqlite3 不支持 createMany
-        const inserts = articles.map(({ id, picUrl, publishTime, title }) =>
-          this.prismaService.article.upsert({
-            create: { id, mpId, picUrl, publishTime, title },
-            update: {
-              publishTime,
-              title,
-            },
-            where: { id },
-          }),
+        // sqlite3 doesn't support createMany
+        const inserts = validArticles.map(
+          ({ id, picUrl, publishTime, title }) =>
+            this.prismaService.article.upsert({
+              create: { id, mpId, picUrl, publishTime, title },
+              update: {
+                publishTime,
+                title,
+              },
+              where: { id },
+            }),
         );
         results = await this.prismaService.$transaction(inserts);
       } else {
         results = await (this.prismaService.article as any).createMany({
-          data: articles.map(({ id, picUrl, publishTime, title }) => ({
+          data: validArticles.map(({ id, picUrl, publishTime, title }) => ({
             id,
             mpId,
             picUrl,
@@ -209,8 +325,8 @@ export class TrpcService {
       );
     }
 
-    // 如果文章数量小于 defaultCount，则认为没有更多历史文章
-    const hasHistory = articles.length < defaultCount ? 0 : 1;
+    // If no more pages from WeRead, mark hasHistory=0
+    const hasHistory = hasMore ? 1 : 0;
 
     await this.prismaService.feed.update({
       where: { id: mpId },
@@ -223,9 +339,11 @@ export class TrpcService {
     return { hasHistory };
   }
 
+  // ========== History pagination ==========
+
   inProgressHistoryMp = {
     id: '',
-    page: 1,
+    offset: 0 as number | string,
   };
 
   async getHistoryMpArticles(mpId: string) {
@@ -236,7 +354,7 @@ export class TrpcService {
 
     this.inProgressHistoryMp = {
       id: mpId,
-      page: 1,
+      offset: 0,
     };
 
     if (!this.inProgressHistoryMp.id) {
@@ -245,25 +363,22 @@ export class TrpcService {
 
     try {
       const feed = await this.prismaService.feed.findFirstOrThrow({
-        where: {
-          id: mpId,
-        },
+        where: { id: mpId },
       });
 
-      // 如果完整同步过历史文章，则直接返回
       if (feed.hasHistory === 0) {
         this.logger.log(`getHistoryMpArticles(${mpId}) has no history`);
         return;
       }
 
-      const total = await this.prismaService.article.count({
-        where: {
-          mpId,
-        },
+      // Start cursor from the oldest article we already have
+      const oldestArticle = await this.prismaService.article.findFirst({
+        where: { mpId },
+        orderBy: { publishTime: 'asc' },
       });
-      this.inProgressHistoryMp.page = Math.ceil(total / defaultCount);
+      this.inProgressHistoryMp.offset = oldestArticle?.publishTime || 0;
 
-      // 最多尝试一千次
+      // Try up to 1000 iterations
       let i = 1e3;
       while (i-- > 0) {
         if (this.inProgressHistoryMp.id !== mpId) {
@@ -272,17 +387,63 @@ export class TrpcService {
           );
           break;
         }
-        const { hasHistory } = await this.refreshMpArticlesAndUpdateFeed(
+
+        const { articles, hasMore, nextOffset } = await this.getMpArticles(
           mpId,
-          this.inProgressHistoryMp.page,
+          this.inProgressHistoryMp.offset,
         );
-        if (hasHistory < 1) {
+
+        // Save fetched articles to DB
+        const validArticles = articles.filter((a) => a.id);
+        if (validArticles.length > 0) {
+          const { type } =
+            this.configService.get<ConfigurationType['database']>('database')!;
+          if (type === 'sqlite') {
+            const inserts = validArticles.map(
+              ({ id, picUrl, publishTime, title }) =>
+                this.prismaService.article.upsert({
+                  create: { id, mpId, picUrl, publishTime, title },
+                  update: { publishTime, title },
+                  where: { id },
+                }),
+            );
+            await this.prismaService.$transaction(inserts);
+          } else {
+            await (this.prismaService.article as any).createMany({
+              data: validArticles.map(({ id, picUrl, publishTime, title }) => ({
+                id,
+                mpId,
+                picUrl,
+                publishTime,
+                title,
+              })),
+              skipDuplicates: true,
+            });
+          }
+        }
+
+        if (!hasMore) {
           this.logger.log(
-            `getHistoryMpArticles(${mpId}) has no history, break`,
+            `getHistoryMpArticles(${mpId}) has no more history, break`,
+          );
+
+          // Mark feed as fully synced
+          await this.prismaService.feed.update({
+            where: { id: mpId },
+            data: { hasHistory: 0 },
+          });
+          break;
+        }
+
+        // Move cursor forward for next page; guard against stale cursor
+        if (nextOffset > 0) {
+          this.inProgressHistoryMp.offset = nextOffset;
+        } else {
+          this.logger.warn(
+            `getHistoryMpArticles(${mpId}) nextOffset is 0, breaking to avoid infinite loop`,
           );
           break;
         }
-        this.inProgressHistoryMp.page++;
 
         await new Promise((resolve) =>
           setTimeout(resolve, this.updateDelayTime * 1e3),
@@ -291,7 +452,7 @@ export class TrpcService {
     } finally {
       this.inProgressHistoryMp = {
         id: '',
-        page: 1,
+        offset: 0,
       };
     }
   }
@@ -318,49 +479,40 @@ export class TrpcService {
     }
   }
 
+  // ========== MP Info resolution ==========
+
+  /**
+   * Resolve a WeChat MP article URL to MP (公众号) metadata.
+   *
+   * Strategy:
+   * 1. Scrape article page and decode WeChat biz → fakeid.
+   * 2. Build WeRead bookId as MP_WXS_<fakeid>.
+   */
   async getMpInfo(url: string) {
     url = url.trim();
-    const account = await this.getAvailableAccount();
 
-    return this.request
-      .post<
+    try {
+      const htmlRes = await Axios.get(url, {
+        headers: { 'User-Agent': WEREAD_UA },
+        timeout: 10 * 1e3,
+      });
+      const html: string = htmlRes.data;
+      const mp = parseWechatArticleMetadata(html);
+
+      return [
         {
-          id: string;
-          cover: string;
-          name: string;
-          intro: string;
-          updateTime: number;
-        }[]
-      >(
-        `/api/v2/platform/wxs2mp`,
-        { url },
-        {
-          headers: {
-            xid: account.id,
-            Authorization: `Bearer ${account.token}`,
-          },
+          id: mp.bookId,
+          cover: mp.cover,
+          name: mp.name,
+          intro: mp.intro,
+          updateTime: Math.floor(Date.now() / 1e3),
         },
-      )
-      .then((res) => res.data);
-  }
-
-  async createLoginUrl() {
-    return this.request
-      .get<{
-        uuid: string;
-        scanUrl: string;
-      }>(`/api/v2/login/platform`)
-      .then((res) => res.data);
-  }
-
-  async getLoginResult(id: string) {
-    return this.request
-      .get<{
-        message: string;
-        vid?: number;
-        token?: string;
-        username?: string;
-      }>(`/api/v2/login/platform/${id}`, { timeout: 120 * 1e3 })
-      .then((res) => res.data);
+      ];
+    } catch (err: any) {
+      this.logger.error(`Failed to fetch article page: ${err.message}`);
+      throw err.message?.includes('无法识别')
+        ? err
+        : new Error('无法获取文章页面，请检查链接是否正确');
+    }
   }
 }

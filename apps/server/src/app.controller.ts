@@ -12,8 +12,8 @@ export class AppController {
   ) {}
 
   @Get()
-  getHello(): string {
-    return this.appService.getHello();
+  getHello(@Response() res: Res) {
+    return res.redirect('/dash/login');
   }
 
   @Get('/robots.txt')
@@ -42,7 +42,7 @@ export class AppController {
       enabledAuthCode: !!code,
       iconUrl: weweRssServerOriginUrl
         ? `${weweRssServerOriginUrl}/favicon.ico`
-        : 'https://r2-assets.111965.xyz/wewe-rss.png',
+        : 'https://r2-assets.111965.xyz/qzweread-rss.png',
     };
   }
 }

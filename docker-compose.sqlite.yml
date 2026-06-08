@@ -1,16 +1,18 @@
 version: '3.9'
 
 services:
-  app:
-    image: cooderl/wewe-rss-sqlite:latest
+  qzweread-rss:
+    image: qzweread-rss-sqlite:v3.0.0
+    container_name: qzweread-rss-sqlite
     ports:
-      - 4000:4000
+      - 4001:4001
+    restart: unless-stopped
     environment:
-      # 数据库连接地址
-      # - DATABASE_URL=file:../data/wewe-rss.db
+      # SQLite 数据库文件。容器内 /qzweread-rss/../data 即 /data。
+      - DATABASE_URL=file:../data/qzweread-rss.db
       - DATABASE_TYPE=sqlite
       # 服务接口请求授权码
-      - AUTH_CODE=123567
+      - AUTH_CODE=123456
       # 提取全文内容模式
       # - FEED_MODE=fulltext
       # 定时更新订阅源Cron表达式
@@ -18,8 +20,8 @@ services:
       # 服务接口请求限制，每分钟请求次数
       # - MAX_REQUEST_PER_MINUTE=60
       # 外网访问时，需设置为服务器的公网 IP 或者域名地址
-      # - SERVER_ORIGIN_URL=http://localhost:4000
+      # - SERVER_ORIGIN_URL=http://localhost:4001
 
     volumes:
-      # 映射数据库文件存储位置，容器重启后不丢失
-      - ./data:/app/data
+      # 持久化 SQLite 数据库文件，避免容器重建后丢失
+      - ./data:/data

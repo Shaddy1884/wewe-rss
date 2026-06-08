@@ -13,23 +13,37 @@ import {
   TableHeader,
   TableRow,
   Chip,
+  Divider,
+  Textarea,
+  Link,
 } from '@nextui-org/react';
-import { QRCodeSVG } from 'qrcode.react';
 import { toast } from 'sonner';
+import { QRCodeSVG } from 'qrcode.react';
 import { PlusIcon } from '@web/components/PlusIcon';
 import dayjs from 'dayjs';
 import { StatusDropdown } from '@web/components/StatusDropdown';
 import { trpc } from '@web/utils/trpc';
 import { statusMap } from '@web/constants';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+type LoginSession = {
+  sessionId: string;
+  uid: string;
+  qrUrl: string;
+  expiresAt: number;
+};
 
 const AccountPage = () => {
   const { isOpen, onOpen, onClose, onOpenChange } = useDisclosure();
-  const [count, setCount] = useState(0);
+  const [cookie, setCookie] = useState('');
+  const [isValidating, setIsValidating] = useState(false);
+  const [loginSession, setLoginSession] = useState<LoginSession | null>(null);
+  const [loginStatus, setLoginStatus] = useState('正在生成登录二维码...');
+  const [otp, setOtp] = useState('');
+  const [showManualCookie, setShowManualCookie] = useState(false);
+  const autoCreateLoginSessionRef = useRef(false);
 
   const { refetch, data, isFetching } = trpc.account.list.useQuery({});
-
-  const queryUtils = trpc.useUtils();
 
   const { mutateAsync: updateAccount } = trpc.account.edit.useMutation({});
 
@@ -37,48 +51,138 @@ const AccountPage = () => {
 
   const { mutateAsync: addAccount } = trpc.account.add.useMutation({});
 
-  const { mutateAsync, data: loginData } =
-    trpc.platform.createLoginUrl.useMutation({
-      onSuccess(data) {
-        if (data.uuid) {
-          setCount(60);
-        }
-      },
-    });
-
-  const { data: loginResult } = trpc.platform.getLoginResult.useQuery(
-    {
-      id: loginData?.uuid ?? '',
-    },
-    {
-      refetchIntervalInBackground: false,
-      enabled: !!loginData?.uuid,
-      async onSuccess(data) {
-        if (data.vid && data.token) {
-          const name = data.username!;
-          await addAccount({ id: `${data.vid}`, name, token: data.token });
-
-          onClose();
-          toast.success('添加成功', {
-            description: `用户名：${name}(${data.vid})`,
-          });
-          refetch();
-        } else if (data.message) {
-          toast.error(`登录失败: ${data.message}`);
-        }
-      },
-    },
-  );
+  const { mutateAsync: validateCookie } =
+    trpc.platform.validateCookie.useMutation();
+  const {
+    mutateAsync: createWereadLoginSession,
+    isLoading: isCreatingLoginSession,
+  } = trpc.account.createWereadLoginSession.useMutation({});
+  const { mutateAsync: pollWereadLoginSession } =
+    trpc.account.pollWereadLoginSession.useMutation({});
 
   useEffect(() => {
-    let timerId;
-    if (count > 0 && isOpen) {
-      timerId = setTimeout(() => {
-        setCount(count - 1);
-      }, 1000);
+    if (!isOpen || !loginSession) {
+      return;
     }
-    return () => timerId && clearTimeout(timerId);
-  }, [count, isOpen]);
+
+    let stopped = false;
+    let timer: number | undefined;
+
+    const poll = async () => {
+      if (stopped) {
+        return;
+      }
+      try {
+        const result = await pollWereadLoginSession({
+          sessionId: loginSession.sessionId,
+          otp,
+        });
+
+        if (result.status === 'success') {
+          stopped = true;
+          toast.success('扫码登录成功', {
+            description: `账号 ${result.account.name} 已添加`,
+          });
+          setLoginStatus('登录成功');
+          setLoginSession(null);
+          setOtp('');
+          onClose();
+          refetch();
+          return;
+        }
+
+        if (result.status === 'need_otp') {
+          setLoginStatus('需要输入微信读书双重认证验证码');
+          return;
+        }
+
+        if (result.status === 'expired' || result.status === 'failed') {
+          stopped = true;
+          setLoginStatus(result.message);
+          return;
+        }
+
+        setLoginStatus('等待微信扫码确认...');
+        timer = window.setTimeout(poll, 1e3);
+      } catch (err: any) {
+        stopped = true;
+        setLoginStatus(err?.message || '扫码登录失败');
+      }
+    };
+
+    poll();
+
+    return () => {
+      stopped = true;
+      if (timer) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, [isOpen, loginSession, otp, onClose, pollWereadLoginSession, refetch]);
+
+  const handleCreateLoginSession = useCallback(async () => {
+    setLoginStatus('正在生成登录二维码...');
+    setOtp('');
+    try {
+      const session = await createWereadLoginSession();
+      setLoginSession(session);
+      setLoginStatus('请使用微信扫一扫确认登录微信读书');
+    } catch (err: any) {
+      setLoginStatus(err?.message || '二维码生成失败');
+    }
+  }, [createWereadLoginSession]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      autoCreateLoginSessionRef.current = false;
+      return;
+    }
+
+    if (loginSession || autoCreateLoginSessionRef.current) {
+      return;
+    }
+
+    autoCreateLoginSessionRef.current = true;
+    handleCreateLoginSession();
+  }, [handleCreateLoginSession, isOpen, loginSession]);
+
+  const handleAddAccount = async () => {
+    if (!cookie.trim()) {
+      toast.error('请输入微信读书Cookie');
+      return;
+    }
+
+    setIsValidating(true);
+    try {
+      const result = await validateCookie({ cookie: cookie.trim() });
+      if (result.valid) {
+        // Extract account ID from wr_vid cookie
+        const vidMatch = cookie.match(/(?:^|;\s*)wr_vid=(\d+)/);
+        const id = vidMatch?.[1] || `manual_${Date.now()}`;
+        const name = `读书账号 ${id.slice(0, 6)}`;
+
+        await addAccount({
+          id,
+          name: decodeURIComponent(name),
+          token: cookie.trim(),
+          status: 1,
+        });
+
+        onClose();
+        setCookie('');
+        toast.success('添加成功', {
+          description: `账号已添加并验证通过`,
+        });
+        refetch();
+      }
+    } catch (err: any) {
+      toast.error('Cookie验证失败', {
+        description: err?.message || 'Cookie已失效，请重新获取',
+      });
+    } finally {
+      setIsValidating(false);
+    }
+  };
 
   return (
     <div>
@@ -86,8 +190,13 @@ const AccountPage = () => {
         <div className="font-bold">共{data?.items.length || 0}个账号</div>
         <Button
           onPress={() => {
+            setCookie('');
+            setLoginSession(null);
+            setLoginStatus('正在生成登录二维码...');
+            setOtp('');
+            setShowManualCookie(false);
+            autoCreateLoginSessionRef.current = false;
             onOpen();
-            mutateAsync();
           }}
           size="sm"
           color="primary"
@@ -170,44 +279,124 @@ const AccountPage = () => {
 
       <Modal
         isOpen={isOpen}
-        onOpenChange={async () => {
-          onOpenChange();
-          await queryUtils.platform.getLoginResult.cancel();
-        }}
+        onOpenChange={onOpenChange}
       >
         <ModalContent>
           {() => (
             <>
-              <ModalHeader className="flex flex-col gap-1">
-                添加读书账号
-              </ModalHeader>
-              <ModalBody>
-                <div className="m-auto pb-8 text-center">
-                  {loginData ? (
-                    <div>
-                      <div className="relative">
-                        {loginResult?.message && (
-                          <div className="absolute top-0 left-0 bottom-0 right-0 bg-white bg-opacity-75 flex justify-center items-center">
-                            <div className="text-xl">
-                              {loginResult?.message}
-                            </div>
-                          </div>
-                        )}
-                        <QRCodeSVG size={150} value={loginData?.scanUrl} />
-                      </div>
-                      <div className="mt-4">
-                        微信扫码登录{' '}
-                        {!loginResult?.message && count > 0 && (
-                          <span className="text-red-400">({count}s)</span>
-                        )}
-                      </div>
-                    </div>
+              <ModalHeader className="flex flex-col gap-1">添加读书账号</ModalHeader>
+              <ModalBody className="pb-6">
+                <div className="flex flex-col items-center gap-4">
+                  {loginSession ? (
+                    <>
+                      <QRCodeSVG
+                        value={loginSession.qrUrl}
+                        size={172}
+                        includeMargin
+                        aria-label="微信读书登录二维码"
+                      />
+                      <Link
+                        href={loginSession.qrUrl}
+                        target="_blank"
+                        size="sm"
+                        underline="always"
+                      >
+                        二维码无法显示时，打开确认链接
+                      </Link>
+                    </>
                   ) : (
-                    <div className="m-auto flex justify-center align-middle items-center">
-                      <Spinner />
-                      二维码加载中
+                    <div className="flex items-center gap-2 text-sm text-gray-500">
+                      {isCreatingLoginSession && <Spinner size="sm" />}
+                      {isCreatingLoginSession ? '正在生成登录二维码...' : loginStatus}
                     </div>
                   )}
+                  {loginSession && (
+                    <div className="text-sm text-gray-500">{loginStatus}</div>
+                  )}
+                  {loginStatus.includes('验证码') && (
+                    <Textarea
+                      label="双重认证验证码"
+                      placeholder="输入微信读书发送的验证码"
+                      value={otp}
+                      onValueChange={setOtp}
+                      minRows={1}
+                      maxRows={1}
+                      variant="bordered"
+                    />
+                  )}
+                </div>
+
+                <Divider />
+
+                <Button
+                  variant="light"
+                  size="sm"
+                  onPress={() => setShowManualCookie((v) => !v)}
+                >
+                  {showManualCookie ? '隐藏手动 Cookie 方式' : '使用手动 Cookie 方式'}
+                </Button>
+
+                {showManualCookie && (
+                  <>
+                    <div className="text-sm text-gray-500 space-y-2">
+                      <p className="font-medium">手动 Cookie 备用方式：</p>
+                      <ol className="list-decimal list-inside space-y-1 text-xs">
+                        <li>
+                          在Chrome/Edge中打开{' '}
+                          <Link
+                            href="https://weread.qq.com"
+                            target="_blank"
+                            size="sm"
+                            underline="always"
+                          >
+                            https://weread.qq.com
+                          </Link>{' '}
+                          并扫码登录
+                        </li>
+                        <li>
+                          按 F12 → Application → Cookies → weread.qq.com
+                        </li>
+                        <li>
+                          复制关键字段，按以下格式拼接：
+                          <br />
+                          <code className="text-xs bg-gray-100 px-1 py-0.5 rounded break-all">
+                            wr_skey=xxx; wr_vid=123456; wr_ql=0; wr_gid=xxx
+                          </code>
+                        </li>
+                      </ol>
+                    </div>
+
+                    <Textarea
+                      label="Cookie字符串"
+                      placeholder="wr_skey=xxx; wr_vid=123456; wr_ql=0; ..."
+                      value={cookie}
+                      onValueChange={setCookie}
+                      minRows={3}
+                      maxRows={6}
+                      variant="bordered"
+                      description="粘贴从浏览器复制的微信读书Cookie"
+                    />
+                  </>
+                )}
+
+                <div className="flex gap-2 justify-end">
+                  <Button
+                    color="default"
+                    variant="flat"
+                    onPress={() => {
+                      onClose();
+                    }}
+                  >
+                    取消
+                  </Button>
+                  <Button
+                    color="primary"
+                    onPress={handleAddAccount}
+                    isLoading={isValidating}
+                    isDisabled={!showManualCookie || !cookie.trim()}
+                  >
+                    {isValidating ? '验证中...' : '验证并添加'}
+                  </Button>
                 </div>
               </ModalBody>
             </>

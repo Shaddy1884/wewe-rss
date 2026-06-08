@@ -1,6 +1,6 @@
 const configuration = () => {
   const isProd = process.env.NODE_ENV === 'production';
-  const port = process.env.PORT || 4000;
+  const port = process.env.PORT || 4001;
   const host = process.env.HOST || '0.0.0.0';
 
   const maxRequestPerMinute = parseInt(
@@ -8,7 +8,7 @@ const configuration = () => {
   );
 
   const authCode = process.env.AUTH_CODE;
-  const platformUrl = process.env.PLATFORM_URL || 'https://weread.111965.xyz';
+  const platformUrl = process.env.PLATFORM_URL || '';
   const originUrl = process.env.SERVER_ORIGIN_URL || '';
 
   const feedMode = process.env.FEED_MODE as 'fulltext' | '';
