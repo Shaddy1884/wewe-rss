@@ -1,11 +1,10 @@
 <div align="center">
 <img src="https://raw.githubusercontent.com/cooderl/qzweread-rss/main/assets/logo.png" width="80" alt="预览"/>
 
-# [QZWeread RSS](https://github.com/cooderl/qzweread-rss)
+# [QZWeread RSS]
 
 更优雅的微信公众号订阅方式。
 
-![主界面](https://raw.githubusercontent.com/cooderl/qzweread-rss/main/assets/preview1.png)
 </div>
 
 ## ✨ 功能
@@ -169,16 +168,6 @@ v3.0起已移除第三方转发服务依赖，直连微信读书API。Cookie凭�
 
 ## ❤️ 赞助
 
-如果觉得 QZWeread RSS 项目对你有帮助，可以给我来一杯啤酒！
-
-**PayPal**: [paypal.me/cooderl](https://paypal.me/cooderl)
-
 ## 👨‍💻 贡献者
 
-<a href="https://github.com/cooderl/qzweread-rss/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=cooderl/qzweread-rss" />
-</a>
-
 ## 📄 License
-
-[MIT](https://raw.githubusercontent.com/cooderl/qzweread-rss/main/LICENSE) @cooderl
