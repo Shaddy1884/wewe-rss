@@ -1,17 +1,25 @@
 import { Button, Input } from '@nextui-org/react';
-import { getAuthCode, setAuthCode } from '@web/utils/auth';
+import { setAuthCode } from '@web/utils/auth';
+import { enabledAuthCode } from '@web/utils/env';
 import { FormEvent, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+
+type LoginLocationState = {
+  from?: {
+    pathname?: string;
+  };
+};
 
 const LoginPage = () => {
   const [codeValue, setCodeValue] = useState('');
 
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as any)?.from?.pathname || '/';
+  const locationState = location.state as LoginLocationState | null;
+  const from = locationState?.from?.pathname || '/';
 
   useEffect(() => {
-    if (getAuthCode()) {
+    if (!enabledAuthCode) {
       navigate(from, { replace: true });
     }
   }, [from, navigate]);

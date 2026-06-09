@@ -121,7 +121,8 @@ SQLite 数据库文件会保存在 `./data/qzweread-rss.db`。重建容器不会
 
 ```shell
 # 需要提前声明环境变量,因为prisma会根据环境变量生成对应的数据库连接
-export DATABASE_URL="file:../data/qzweread-rss.db"
+mkdir -p data
+export DATABASE_URL="file:$(pwd)/data/qzweread-rss.db"
 export DATABASE_TYPE="sqlite"
 # 删除mysql相关文件,避免prisma生成mysql连接
 rm -rf apps/server/prisma
@@ -159,10 +160,10 @@ pnpm run start:server
 
 账号状态：
 
-| 状态 | 说明 |
-| ---- | ---- |
-| 启用 | 正常使用该账号拉取微信读书内容 |
-| 禁用 | 暂停使用该账号 |
+| 状态 | 说明                               |
+| ---- | ---------------------------------- |
+| 启用 | 正常使用该账号拉取微信读书内容     |
+| 禁用 | 暂停使用该账号                     |
 | 失效 | 账号登录状态失效，需要重新扫码登录 |
 
 ## 本地开发
@@ -178,6 +179,7 @@ pnpm run start:server
 3. 执行 `pnpm install && pnpm run build:web && pnpm dev`
 
    **注意：此命令仅用于本地开发，不要用于部署！**
+
 4. 前端访问 `http://localhost:5173`，后端访问 `http://localhost:4001`
 
 ## 风险声明

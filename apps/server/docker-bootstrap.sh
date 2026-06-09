@@ -6,6 +6,13 @@ if [ -z "${DATABASE_URL:-}" ]; then
   exit 1
 fi
 
+if [ "${DATABASE_TYPE:-}" = "sqlite" ]; then
+  db_path="${DATABASE_URL#file:}"
+  case "$db_path" in
+    /*) mkdir -p "$(dirname "$db_path")" ;;
+  esac
+fi
+
 echo "[bootstrap] running prisma migrations..."
 DATABASE_URL="${DATABASE_URL}" pnpm exec prisma migrate deploy
 

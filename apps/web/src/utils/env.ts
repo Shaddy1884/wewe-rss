@@ -6,5 +6,9 @@ export const serverOriginUrl = (isProd
 
 export const appVersion = __APP_VERSION__;
 
+const rawEnabledAuthCode = window.__QZWEREAD_RSS_ENABLED_AUTH_CODE__;
+
 export const enabledAuthCode =
-  window.__QZWEREAD_RSS_ENABLED_AUTH_CODE__ === false ? false : true;
+  rawEnabledAuthCode === false || rawEnabledAuthCode === 'false'
+    ? false
+    : true;

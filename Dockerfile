@@ -42,9 +42,10 @@ ENV HOST="0.0.0.0"
 ENV SERVER_ORIGIN_URL=""
 ENV MAX_REQUEST_PER_MINUTE=60
 ENV AUTH_CODE=""
-ENV DATABASE_URL="file:../data/qzweread-rss.db"
+ENV DATABASE_URL="file:/data/qzweread-rss.db"
 ENV DATABASE_TYPE="sqlite"
 
+RUN mkdir -p /data
 RUN chmod +x ./docker-bootstrap.sh
 
 CMD ["./docker-bootstrap.sh"]

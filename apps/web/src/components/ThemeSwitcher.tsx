@@ -2,8 +2,9 @@
 
 import { VisuallyHidden, useSwitch } from '@nextui-org/react';
 import { useTheme } from 'next-themes';
+import { SVGProps } from 'react';
 
-export const MoonIcon = (props) => (
+export const MoonIcon = (props: SVGProps<SVGSVGElement>) => (
   <svg
     aria-hidden="true"
     focusable="false"
@@ -20,7 +21,7 @@ export const MoonIcon = (props) => (
   </svg>
 );
 
-export const SunIcon = (props) => (
+export const SunIcon = (props: SVGProps<SVGSVGElement>) => (
   <svg
     aria-hidden="true"
     focusable="false"
@@ -37,7 +38,7 @@ export const SunIcon = (props) => (
   </svg>
 );
 
-export function ThemeSwitcher(props) {
+export function ThemeSwitcher() {
   const { setTheme, theme } = useTheme();
   const {
     Component,

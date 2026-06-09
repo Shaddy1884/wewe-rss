@@ -9,14 +9,17 @@ import {
 import { ThemeSwitcher } from './ThemeSwitcher';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
 import { appVersion } from '@web/utils/env';
+import qizhiIconUrl from '@web/assets/qizhi-icon.svg';
 
 const navbarItemLink = [
   {
-    href: '/feeds',
+    href: 'feeds',
+    activePath: '/feeds',
     name: '公众号源',
   },
   {
-    href: '/accounts',
+    href: 'accounts',
+    activePath: '/accounts',
     name: '账号管理',
   },
 ];
@@ -31,7 +34,7 @@ const Nav = () => {
           width={28}
           alt="QZWeread RSS"
           className="mr-2"
-          src="https://r2-assets.111965.xyz/qzweread-rss.png"
+          src={qizhiIconUrl}
         />
         <p className="font-bold text-inherit text-small ml-1">
           QZWeread RSS v{appVersion}
@@ -41,7 +44,7 @@ const Nav = () => {
         {navbarItemLink.map((item) => {
           return (
             <NavbarItem
-              isActive={pathname.startsWith(item.href)}
+              isActive={pathname.startsWith(item.activePath)}
               key={item.href}
             >
               <Link

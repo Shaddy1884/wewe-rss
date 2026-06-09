@@ -74,8 +74,7 @@ export class FeedsService implements OnModuleInit {
 
   onModuleInit() {
     const cronExpression =
-      this.configService.get<ConfigurationType['feed']>('feed')!
-        .cronExpression;
+      this.configService.get<ConfigurationType['feed']>('feed')!.cronExpression;
 
     const job = new CronJob(
       cronExpression,
@@ -101,13 +100,14 @@ export class FeedsService implements OnModuleInit {
     }
   }
 
-  async cleanHtml(source: string) {
+  cleanHtml(source: string) {
     const $ = load(source, { decodeEntities: false });
 
-    const dirtyHtml = $.html($('.rich_media_content'));
+    const contentRoot = $('#js_content, .rich_media_content').first();
+    const dirtyHtml = contentRoot.length ? $.html(contentRoot) : '';
     if (!dirtyHtml) {
       this.logger.warn('cleanHtml: .rich_media_content not found');
-      return source;
+      return '';
     }
 
     const html = dirtyHtml
@@ -132,7 +132,10 @@ export class FeedsService implements OnModuleInit {
     if (
       this.configService.get<ConfigurationType['feed']>('feed')!.enableCleanHtml
     ) {
-      const result = await this.cleanHtml(html);
+      const result = this.cleanHtml(html);
+      if (!result) {
+        return '未能提取正文内容，请打开原文阅读。';
+      }
       return result;
     }
 
@@ -140,7 +143,12 @@ export class FeedsService implements OnModuleInit {
   }
 
   async tryGetContent(id: string) {
-    let content = mpCache.get(id);
+    const enableCleanHtml =
+      this.configService.get<ConfigurationType['feed']>(
+        'feed',
+      )!.enableCleanHtml;
+    const cacheKey = `${id}:${enableCleanHtml ? 'clean' : 'raw'}`;
+    let content = mpCache.get(cacheKey);
     if (content) {
       return content;
     }
@@ -150,7 +158,7 @@ export class FeedsService implements OnModuleInit {
 
       return '获取全文失败，请重试~';
     });
-    mpCache.set(id, content);
+    mpCache.set(cacheKey, content);
     return content;
   }
 

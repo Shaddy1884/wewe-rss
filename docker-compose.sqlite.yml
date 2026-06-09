@@ -1,5 +1,3 @@
-version: '3.9'
-
 services:
   qzweread-rss:
     image: qzweread-rss-sqlite:v3.0.0
@@ -8,8 +6,8 @@ services:
       - 4001:4001
     restart: unless-stopped
     environment:
-      # SQLite 数据库文件。容器内 /qzweread-rss/../data 即 /data。
-      - DATABASE_URL=file:../data/qzweread-rss.db
+      # SQLite 数据库文件。使用绝对路径，确保写入下方挂载的 /data 目录。
+      - DATABASE_URL=file:/data/qzweread-rss.db
       - DATABASE_TYPE=sqlite
       # 服务接口请求授权码
       - AUTH_CODE=123456

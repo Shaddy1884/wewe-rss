@@ -32,11 +32,7 @@ const ArticleList: FC = () => {
     );
 
   const items = useMemo(() => {
-    const items = data
-      ? data.pages.reduce((acc, page) => [...acc, ...page.items], [] as any[])
-      : [];
-
-    return items;
+    return data ? data.pages.flatMap((page) => page.items) : [];
   }, [data]);
 
   return (

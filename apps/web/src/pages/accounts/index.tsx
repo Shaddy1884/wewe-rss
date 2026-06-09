@@ -33,6 +33,9 @@ type LoginSession = {
   expiresAt: number;
 };
 
+const getErrorMessage = (err: unknown, fallback: string) =>
+  err instanceof Error ? err.message : fallback;
+
 const AccountPage = () => {
   const { isOpen, onOpen, onClose, onOpenChange } = useDisclosure();
   const [cookie, setCookie] = useState('');
@@ -104,9 +107,9 @@ const AccountPage = () => {
 
         setLoginStatus('等待微信扫码确认...');
         timer = window.setTimeout(poll, 1e3);
-      } catch (err: any) {
+      } catch (err: unknown) {
         stopped = true;
-        setLoginStatus(err?.message || '扫码登录失败');
+        setLoginStatus(getErrorMessage(err, '扫码登录失败'));
       }
     };
 
@@ -127,8 +130,8 @@ const AccountPage = () => {
       const session = await createWereadLoginSession();
       setLoginSession(session);
       setLoginStatus('请使用微信扫一扫确认登录微信读书');
-    } catch (err: any) {
-      setLoginStatus(err?.message || '二维码生成失败');
+    } catch (err: unknown) {
+      setLoginStatus(getErrorMessage(err, '二维码生成失败'));
     }
   }, [createWereadLoginSession]);
 
@@ -175,9 +178,9 @@ const AccountPage = () => {
         });
         refetch();
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast.error('Cookie验证失败', {
-        description: err?.message || 'Cookie已失效，请重新获取',
+        description: getErrorMessage(err, 'Cookie已失效，请重新获取'),
       });
     } finally {
       setIsValidating(false);
