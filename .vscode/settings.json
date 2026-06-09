@@ -34,10 +34,14 @@
     "checkstyle",
     "commitlint",
     "daisyui",
+    "feedid",
+    "fulltext",
     "nestjs",
     "nextui",
+    "qzweread",
     "tailwindcss",
     "Trpc",
+    "Weread",
     "wewe"
   ]
 }

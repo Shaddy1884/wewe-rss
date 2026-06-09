@@ -1,13 +1,8 @@
-<div align="center">
-<img src="https://raw.githubusercontent.com/cooderl/qzweread-rss/main/assets/logo.png" width="80" alt="预览"/>
-
 # [QZWeread RSS]
 
 更优雅的微信公众号订阅方式。
 
-</div>
-
-## ✨ 功能
+## 功能
 
 - v3.x版本直连微信读书API，内置Cookie自动续期，告别账号频繁失效
 - 支持微信公众号订阅（基于微信读书）
@@ -17,20 +12,7 @@
 - 支持全文内容输出，让阅读无障碍
 - 所有订阅源导出OPML
 
-### 高级功能
-
-- **标题过滤**：支持通过`/feeds/all.(json|rss|atom)`接口和`/feeds/:feed`对标题进行过滤
-  ```
-  {{ORIGIN_URL}}/feeds/all.atom?title_include=张三
-  {{ORIGIN_URL}}/feeds/MP_WXS_123.json?limit=30&title_include=张三|李四|王五&title_exclude=张三丰|赵六
-  ```
-
-- **手动更新**：支持通过`/feeds/:feed`接口触发单个feedid更新
-  ```
-  {{ORIGIN_URL}}/feeds/MP_WXS_123.rss?update=true
-  ```
-
-## 🚀 部署
+## 部署
 
 ### MySQL 部署
 
@@ -40,13 +22,13 @@
 docker build -t qzweread-rss:v3.0.0 --target qzweread-rss --progress=plain .
 ```
 
-2. 创建 Docker 网络
+1. 创建 Docker 网络
 
 ```sh
 docker network create qzweread-network
 ```
 
-3. 启动 MySQL
+1. 启动 MySQL
 
 ```sh
 docker run -d \
@@ -59,7 +41,7 @@ docker run -d \
   mysql:8.3.0 --mysql-native-password=ON
 ```
 
-4. 启动服务
+1. 启动服务
 
 ```sh
 docker compose -f docker-compose.yml up -d
@@ -75,13 +57,13 @@ docker compose -f docker-compose.yml up -d
 docker build -t qzweread-rss-sqlite:v3.0.0 --target qzweread-rss-sqlite --progress=plain .
 ```
 
-2. 创建数据目录
+1. 创建数据目录
 
 ```sh
 mkdir -p data
 ```
 
-3. 启动服务
+1. 启动服务
 
 ```sh
 docker compose -f docker-compose.sqlite.yml up -d
@@ -113,13 +95,13 @@ pnpm run -r build
 pnpm run start:server
 ```
 
-## ⚙️ 环境变量
+## 环境变量
 
 | 变量名                   | 说明                                                                    | 默认值                      |
 | ------------------------ | ----------------------------------------------------------------------- | --------------------------- |
-| `DATABASE_URL`           | **必填** 数据库地址，例如 `mysql://root:123456@127.0.0.1:3306/qzweread-rss` | -                           |
-| `DATABASE_TYPE`          | 数据库类型，使用 SQLite 时需填写 `sqlite`                               | -                           |
-| `AUTH_CODE`              | 服务端接口请求授权码，空字符或不设置将不启用 (`/feeds`路径不需要)       | -                           |
+| `DATABASE_URL`           | **必填** 数据库地址，例如 `mysql://root:123456@127.0.0.1:3306/qzweread-rss` | -        |
+| `DATABASE_TYPE`          | 数据库类型，使用 SQLite 时需填写 `sqlite`                               | -            |
+| `AUTH_CODE`              | 服务端接口请求授权码，空字符或不设置将不启用 (`/feeds`路径不需要)       | -                 |
 | `SERVER_ORIGIN_URL`      | 服务端访问地址，用于生成RSS完整路径                                     | -                           |
 | `MAX_REQUEST_PER_MINUTE` | 每分钟最大请求次数                                                      | 60                          |
 | `FEED_MODE`              | 输出模式，可选值 `fulltext` (会使接口响应变慢，占用更多内存)            | -                           |
@@ -127,7 +109,7 @@ pnpm run start:server
 | `UPDATE_DELAY_TIME`      | 连续更新延迟时间，减少被关小黑屋                                        | `60s`                       |
 | `ENABLE_CLEAN_HTML`      | 是否开启正文html清理                                                    | `false`                     |
 
-## 📱 使用方式
+## 使用方式
 
 1. 进入账号管理，点击添加账号，粘贴微信读书Cookie。
 
@@ -135,13 +117,10 @@ pnpm run start:server
 
    系统内置**每30分钟自动续期**Cookie，告别账号频繁失效。
 
-
 2. 进入公众号源，点击添加，通过提交微信公众号分享链接，订阅微信公众号。
    **添加频率过高容易被封控，等24小时解封**
 
-   <img width="400" src="./assets/preview3.png"/>
-
-## 🔑 账号状态说明
+## 账号状态说明
 
 | 状态       | 说明                                                                |
 | ---------- | ------------------------------------------------------------------- |
@@ -149,25 +128,25 @@ pnpm run start:server
 | 禁用       | 不使用该账号                                                        |
 | 失效       | 账号登录状态失效，需要重新登录                                      |
 
-## 💻 本地开发
+## 本地开发
 
 1. 安装 nodejs 20 和 pnpm
 2. 修改环境变量：
+
    ```
    cp ./apps/web/.env.local.example ./apps/web/.env
    cp ./apps/server/.env.local.example ./apps/server/.env
    ```
+
 3. 执行 `pnpm install && pnpm run build:web && pnpm dev`
 
-   ⚠️ **注意：此命令仅用于本地开发，不要用于部署！**
+   **注意：此命令仅用于本地开发，不要用于部署！**
 4. 前端访问 `http://localhost:5173`，后端访问 `http://localhost:4001`
 
-## ⚠️ 风险声明
+## 风险声明
 
 v3.0起已移除第三方转发服务依赖，直连微信读书API。Cookie凭证仅存储在本地数据库中，不会发送给任何第三方。
 
-## ❤️ 赞助
+## 贡献者
 
-## 👨‍💻 贡献者
-
-## 📄 License
+## License
