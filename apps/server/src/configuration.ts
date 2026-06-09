@@ -4,7 +4,8 @@ const configuration = () => {
   const host = process.env.HOST || '0.0.0.0';
 
   const maxRequestPerMinute = parseInt(
-    `${process.env.MAX_REQUEST_PER_MINUTE}|| 60`,
+    process.env.MAX_REQUEST_PER_MINUTE || '60',
+    10,
   );
 
   const authCode = process.env.AUTH_CODE;
@@ -15,7 +16,12 @@ const configuration = () => {
 
   const databaseType = process.env.DATABASE_TYPE || 'mysql';
 
-  const updateDelayTime = parseInt(`${process.env.UPDATE_DELAY_TIME} || 60`);
+  const cronExpression = process.env.CRON_EXPRESSION || '35 5,17 * * *';
+
+  const updateDelayTime = parseInt(
+    process.env.UPDATE_DELAY_TIME || '60',
+    10,
+  );
 
   const enableCleanHtml = process.env.ENABLE_CLEAN_HTML === 'true';
   return {
@@ -26,6 +32,7 @@ const configuration = () => {
     feed: {
       originUrl,
       mode: feedMode,
+      cronExpression,
       updateDelayTime,
       enableCleanHtml,
     },

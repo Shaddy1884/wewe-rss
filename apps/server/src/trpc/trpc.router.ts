@@ -61,9 +61,7 @@ export class TrpcRouter {
           nextCursor = nextItem.id;
         }
 
-        const disabledAccounts: string[] = [];
         return {
-          blocks: disabledAccounts,
           items,
           nextCursor,
         };

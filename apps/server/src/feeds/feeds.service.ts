@@ -1,6 +1,12 @@
-import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
+import {
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  OnModuleInit,
+} from '@nestjs/common';
 import { PrismaService } from '@server/prisma/prisma.service';
-import { Cron } from '@nestjs/schedule';
+import { SchedulerRegistry } from '@nestjs/schedule';
 import { TrpcService } from '@server/trpc/trpc.service';
 import { feedMimeTypeMap, feedTypes } from '@server/constants';
 import { ConfigService } from '@nestjs/config';
@@ -12,15 +18,14 @@ import { load } from 'cheerio';
 import { minify } from 'html-minifier';
 import { LRUCache } from 'lru-cache';
 import pMap from '@cjs-exporter/p-map';
-
-console.log('CRON_EXPRESSION: ', process.env.CRON_EXPRESSION);
+import { CronJob } from 'cron';
 
 const mpCache = new LRUCache<string, string>({
   max: 5000,
 });
 
 @Injectable()
-export class FeedsService {
+export class FeedsService implements OnModuleInit {
   private readonly logger = new Logger(this.constructor.name);
 
   private request: Got;
@@ -28,6 +33,7 @@ export class FeedsService {
     private readonly prismaService: PrismaService,
     private readonly trpcService: TrpcService,
     private readonly configService: ConfigService,
+    private readonly schedulerRegistry: SchedulerRegistry,
   ) {
     this.request = got.extend({
       retry: {
@@ -66,37 +72,32 @@ export class FeedsService {
     });
   }
 
-  @Cron(process.env.CRON_EXPRESSION || '35 5,17 * * *', {
-    name: 'updateFeeds',
-    timeZone: 'Asia/Shanghai',
-  })
+  onModuleInit() {
+    const cronExpression =
+      this.configService.get<ConfigurationType['feed']>('feed')!
+        .cronExpression;
+
+    const job = new CronJob(
+      cronExpression,
+      () => {
+        void this.handleUpdateFeedsCron();
+      },
+      null,
+      false,
+      'Asia/Shanghai',
+    );
+
+    this.schedulerRegistry.addCronJob('updateFeeds', job);
+    job.start();
+    this.logger.log(`Registered updateFeeds cron: ${cronExpression}`);
+  }
+
   async handleUpdateFeedsCron() {
     this.logger.debug('Called handleUpdateFeedsCron');
-
-    const feeds = await this.prismaService.feed.findMany({
-      where: { status: 1 },
-    });
-    this.logger.debug('feeds length:' + feeds.length);
-
-    const updateDelayTime =
-      this.configService.get<ConfigurationType['feed']>(
-        'feed',
-      )!.updateDelayTime;
-
-    for (const feed of feeds) {
-      this.logger.debug('feed', feed.id);
-      try {
-        await this.trpcService.refreshMpArticlesAndUpdateFeed(feed.id);
-
-        await new Promise((resolve) =>
-          setTimeout(resolve, updateDelayTime * 1e3),
-        );
-      } catch (err) {
-        this.logger.error('handleUpdateFeedsCron error', err);
-      } finally {
-        // wait 30s for next feed
-        await new Promise((resolve) => setTimeout(resolve, 30 * 1e3));
-      }
+    try {
+      await this.trpcService.refreshAllMpArticlesAndUpdateFeed();
+    } catch (err) {
+      this.logger.error('handleUpdateFeedsCron error', err);
     }
   }
 
@@ -104,6 +105,10 @@ export class FeedsService {
     const $ = load(source, { decodeEntities: false });
 
     const dirtyHtml = $.html($('.rich_media_content'));
+    if (!dirtyHtml) {
+      this.logger.warn('cleanHtml: .rich_media_content not found');
+      return source;
+    }
 
     const html = dirtyHtml
       .replace(/data-src=/g, 'src=')
@@ -188,11 +193,9 @@ export class FeedsService {
       select: { id: true, mpName: true },
     });
 
-    /**mode 高于 globalMode。如果 mode 值存在，取 mode 值*/
+    /** mode=fulltext enables full text for a single request; other values are ignored. */
     const enableFullText =
-      typeof mode === 'string'
-        ? mode === 'fulltext'
-        : globalMode === 'fulltext';
+      mode === 'fulltext' || (!mode && globalMode === 'fulltext');
 
     const showAuthor = feedInfo.id === 'all';
 

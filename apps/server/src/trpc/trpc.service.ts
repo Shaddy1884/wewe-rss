@@ -325,18 +325,14 @@ export class TrpcService {
       );
     }
 
-    // If no more pages from WeRead, mark hasHistory=0
-    const hasHistory = hasMore ? 1 : 0;
-
     await this.prismaService.feed.update({
       where: { id: mpId },
       data: {
         syncTime: Math.floor(Date.now() / 1e3),
-        hasHistory,
       },
     });
 
-    return { hasHistory };
+    return { hasHistory: hasMore ? 1 : 0 };
   }
 
   // ========== History pagination ==========
@@ -464,11 +460,20 @@ export class TrpcService {
       this.logger.log('refreshAllMpArticlesAndUpdateFeed is running');
       return;
     }
-    const mps = await this.prismaService.feed.findMany();
+    const mps = await this.prismaService.feed.findMany({
+      where: { status: statusMap.ENABLE },
+    });
     this.isRefreshAllMpArticlesRunning = true;
     try {
       for (const { id } of mps) {
-        await this.refreshMpArticlesAndUpdateFeed(id);
+        try {
+          await this.refreshMpArticlesAndUpdateFeed(id);
+        } catch (err: any) {
+          this.logger.error(
+            `refreshAllMpArticlesAndUpdateFeed(${id}) error: `,
+            err.message || err,
+          );
+        }
 
         await new Promise((resolve) =>
           setTimeout(resolve, this.updateDelayTime * 1e3),

@@ -53,6 +53,9 @@ importers:
       class-validator:
         specifier: ^0.14.1
         version: 0.14.1
+      cron:
+        specifier: ^3.1.6
+        version: 3.1.6
       dayjs:
         specifier: ^1.11.10
         version: 1.11.10

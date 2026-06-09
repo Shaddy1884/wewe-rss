@@ -219,27 +219,19 @@ const AccountPage = () => {
           loadingContent={<Spinner />}
         >
           {data?.items.map((item) => {
-            const isBlocked = data?.blocks.includes(item.id);
-
             return (
               <TableRow key={item.id}>
                 <TableCell>{item.id}</TableCell>
                 <TableCell>{item.name}</TableCell>
                 <TableCell>
-                  {isBlocked ? (
-                    <Chip className="capitalize" size="sm" variant="flat">
-                      今日小黑屋
-                    </Chip>
-                  ) : (
-                    <Chip
-                      className="capitalize"
-                      color={statusMap[item.status].color}
-                      size="sm"
-                      variant="flat"
-                    >
-                      {statusMap[item.status].label}
-                    </Chip>
-                  )}
+                  <Chip
+                    className="capitalize"
+                    color={statusMap[item.status].color}
+                    size="sm"
+                    variant="flat"
+                  >
+                    {statusMap[item.status].label}
+                  </Chip>
                 </TableCell>
                 <TableCell>
                   {dayjs(item.updatedAt).format('YYYY-MM-DD')}
