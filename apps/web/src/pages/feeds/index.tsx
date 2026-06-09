@@ -18,7 +18,7 @@ import {
 } from '@nextui-org/react';
 import { PlusIcon } from '@web/components/PlusIcon';
 import { trpc } from '@web/utils/trpc';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import dayjs from 'dayjs';
@@ -47,7 +47,13 @@ const Feeds = () => {
   const { mutateAsync: addFeed, isLoading: isAddFeedLoading } =
     trpc.feed.add.useMutation({});
   const { mutateAsync: refreshMpArticles, isLoading: isGetArticlesLoading } =
-    trpc.feed.refreshArticles.useMutation();
+    trpc.feed.refreshArticles.useMutation({
+      meta: { skipGlobalError: true },
+      onError() {
+        // Refresh errors are shown at the action site so add/update flows can
+        // distinguish saved feeds from failed article syncs.
+      },
+    });
   const {
     mutateAsync: getHistoryArticles,
     isLoading: isGetHistoryArticlesLoading,
@@ -68,8 +74,27 @@ const Feeds = () => {
     trpc.feed.delete.useMutation({});
 
   const [wxsLink, setWxsLink] = useState('');
+  const [addProgressMessage, setAddProgressMessage] = useState('');
 
   const [currentMpId, setCurrentMpId] = useState(id || '');
+
+  const getErrorMessage = (err: unknown, fallback: string) =>
+    err instanceof Error ? err.message : fallback;
+
+  const showArticleSyncError = (err: unknown, title: string) => {
+    toast.warning(title, {
+      description: getErrorMessage(err, '请稍后重试或检查账号状态'),
+      action: {
+        label: '账号管理',
+        onClick: () => navigate('/accounts'),
+      },
+    });
+  };
+
+  const handleOpenAddModal = () => {
+    setAddProgressMessage('');
+    onOpen();
+  };
 
   const handleConfirm = async () => {
     console.log('wxsLink', wxsLink);
@@ -80,9 +105,11 @@ const Feeds = () => {
     try {
       for (const link of wxsLinks) {
         console.log('add wxsLink', link);
+        setAddProgressMessage('正在识别公众号信息...');
         const res = await getMpInfo({ wxsLink: link });
         if (res[0] && res[0].id) {
           const item = res[0];
+          setAddProgressMessage(`正在保存 ${item.name}...`);
           await addFeed({
             id: item.id,
             mpName: item.name,
@@ -91,12 +118,21 @@ const Feeds = () => {
             updateTime: item.updateTime,
             status: 1,
           });
-          await refreshMpArticles({ mpId: item.id });
+          hasSuccessfulAdd = true;
+          await refetchFeedList();
           toast.success('添加成功', {
             description: `公众号 ${item.name}`,
           });
-          hasSuccessfulAdd = true;
-          await queryUtils.article.list.reset();
+          setAddProgressMessage('订阅源已保存，正在同步文章...');
+          try {
+            await refreshMpArticles({ mpId: item.id });
+            await queryUtils.article.list.reset();
+            await refetchFeedList();
+            setAddProgressMessage('文章同步完成');
+          } catch (err) {
+            setAddProgressMessage('订阅源已保存，文章同步失败');
+            showArticleSyncError(err, '公众号已添加，文章同步失败');
+          }
         } else if (res[0] && !res[0].id) {
           toast.error('添加失败', {
             description: '无法从文章链接识别公众号，请检查链接是否正确',
@@ -109,6 +145,7 @@ const Feeds = () => {
       if (hasSuccessfulAdd) {
         setWxsLink('');
         onClose();
+        setAddProgressMessage('');
       }
     }
 
@@ -118,6 +155,10 @@ const Feeds = () => {
   const isActive = (key: string) => {
     return currentMpId === key;
   };
+
+  useEffect(() => {
+    setCurrentMpId(id || '');
+  }, [id]);
 
   const currentMpInfo = useMemo(() => {
     return feedData?.items.find((item) => item.id === currentMpId);
@@ -163,7 +204,7 @@ const Feeds = () => {
             <Button
               color="primary"
               size="sm"
-              onPress={onOpen}
+              onPress={handleOpenAddModal}
               endContent={<PlusIcon />}
             >
               添加
@@ -177,12 +218,15 @@ const Feeds = () => {
             <Listbox
               aria-label="订阅源"
               emptyContent="暂无订阅"
-              onAction={(key) => setCurrentMpId(key as string)}
+              onAction={(key) => {
+                const nextMpId = key as string;
+                setCurrentMpId(nextMpId);
+                navigate(nextMpId ? `/feeds/${nextMpId}` : '/feeds');
+              }}
             >
               <ListboxSection showDivider>
                 <ListboxItem
                   key={''}
-                  href={`/feeds`}
                   className={isActive('') ? 'bg-primary-50 text-primary' : ''}
                   startContent={<Avatar name="ALL"></Avatar>}
                 >
@@ -194,7 +238,6 @@ const Feeds = () => {
                 {feedData?.items.map((item) => {
                   return (
                     <ListboxItem
-                      href={`/feeds/${item.id}`}
                       className={
                         isActive(item.id) ? 'bg-primary-50 text-primary' : ''
                       }
@@ -236,9 +279,13 @@ const Feeds = () => {
                     onClick={async (ev) => {
                       ev.preventDefault();
                       ev.stopPropagation();
-                      await refreshMpArticles({ mpId: currentMpInfo.id });
-                      await refetchFeedList();
-                      await queryUtils.article.list.reset();
+                      try {
+                        await refreshMpArticles({ mpId: currentMpInfo.id });
+                        await refetchFeedList();
+                        await queryUtils.article.list.reset();
+                      } catch (err) {
+                        showArticleSyncError(err, '更新失败');
+                      }
                     }}
                   >
                     {isGetArticlesLoading ? '更新中...' : '立即更新'}
@@ -369,9 +416,13 @@ const Feeds = () => {
                     onClick={async (ev) => {
                       ev.preventDefault();
                       ev.stopPropagation();
-                      await refreshMpArticles({});
-                      await refetchFeedList();
-                      await queryUtils.article.list.reset();
+                      try {
+                        await refreshMpArticles({});
+                        await refetchFeedList();
+                        await queryUtils.article.list.reset();
+                      } catch (err) {
+                        showArticleSyncError(err, '更新全部失败');
+                      }
                     }}
                   >
                     {isRefreshAllMpArticlesRunning || isGetArticlesLoading
@@ -417,10 +468,18 @@ const Feeds = () => {
                   value={wxsLink}
                   onValueChange={setWxsLink}
                   autoFocus
+                  isDisabled={
+                    isAddFeedLoading || isGetMpInfoLoading || isGetArticlesLoading
+                  }
                   label="分享链接"
                   placeholder="输入公众号文章分享链接，一行一条，如 https://mp.weixin.qq.com/s/xxxxxx https://mp.weixin.qq.com/s/xxxxxx"
                   variant="bordered"
                 />
+                {addProgressMessage && (
+                  <div className="rounded-small bg-default-100 px-3 py-2 text-sm text-default-600">
+                    {addProgressMessage}
+                  </div>
+                )}
               </ModalBody>
               <ModalFooter>
                 <Button color="danger" variant="flat" onPress={onClose}>

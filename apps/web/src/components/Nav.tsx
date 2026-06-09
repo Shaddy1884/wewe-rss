@@ -1,6 +1,5 @@
 import {
   Image,
-  Link,
   Navbar,
   NavbarBrand,
   NavbarContent,
@@ -13,12 +12,12 @@ import qizhiIconUrl from '@web/assets/qizhi-icon.svg';
 
 const navbarItemLink = [
   {
-    href: 'feeds',
+    href: '/feeds',
     activePath: '/feeds',
     name: '公众号源',
   },
   {
-    href: 'accounts',
+    href: '/accounts',
     activePath: '/accounts',
     name: '账号管理',
   },
@@ -47,13 +46,12 @@ const Nav = () => {
               isActive={pathname.startsWith(item.activePath)}
               key={item.href}
             >
-              <Link
-                as={RouterLink}
-                color="foreground"
+              <RouterLink
+                className="text-foreground"
                 to={item.href}
               >
                 {item.name}
-              </Link>
+              </RouterLink>
             </NavbarItem>
           );
         })}

@@ -273,10 +273,26 @@ export class TrpcRouter {
         }),
       )
       .mutation(async ({ input: { mpId } }) => {
-        if (mpId) {
-          await this.trpcService.refreshMpArticlesAndUpdateFeed(mpId);
-        } else {
-          await this.trpcService.refreshAllMpArticlesAndUpdateFeed();
+        try {
+          if (mpId) {
+            await this.trpcService.refreshMpArticlesAndUpdateFeed(mpId);
+          } else {
+            await this.trpcService.refreshAllMpArticlesAndUpdateFeed();
+          }
+        } catch (err: any) {
+          const status = err?.response?.status;
+          if (status === 401 || status === 403) {
+            throw new TRPCError({
+              code: 'BAD_REQUEST',
+              message:
+                '微信读书账号授权失败，请在“账号管理”检查账号状态，必要时重新扫码登录。',
+            });
+          }
+
+          throw new TRPCError({
+            code: 'INTERNAL_SERVER_ERROR',
+            message: err?.message || '文章更新失败，请稍后重试',
+          });
         }
       }),
 

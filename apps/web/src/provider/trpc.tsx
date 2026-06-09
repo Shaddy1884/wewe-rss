@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  MutationCache,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query';
 import { httpBatchLink, loggerLink } from '@trpc/client';
 import { useNavigate } from 'react-router-dom';
 import { useState } from 'react';
@@ -18,9 +22,38 @@ export const TrpcProvider: React.FC<{ children: React.ReactNode }> = ({
       navigate('/login');
     }
   };
+
+  const handleTRPCError = (error: unknown) => {
+    if (isTRPCClientError(error)) {
+      if (error.data?.httpStatus === 401) {
+        toast.error('无权限', {
+          description: error.message,
+        });
+
+        handleNoAuth();
+      } else {
+        toast.error('请求失败!', {
+          description: error.message,
+        });
+      }
+    }
+  };
+
   const [queryClient] = useState(
     () =>
       new QueryClient({
+        mutationCache: new MutationCache({
+          onError(error, _variables, _context, mutation) {
+            const meta = mutation.options.meta as
+              | { skipGlobalError?: boolean }
+              | undefined;
+            if (meta?.skipGlobalError) {
+              return;
+            }
+
+            handleTRPCError(error);
+          },
+        }),
         defaultOptions: {
           queries: {
             refetchOnWindowFocus: false,
@@ -37,37 +70,7 @@ export const TrpcProvider: React.FC<{ children: React.ReactNode }> = ({
               return failureCount < 3;
             },
             onError(error) {
-              console.error('queries onError: ', error);
-              if (isTRPCClientError(error)) {
-                if (error.data?.httpStatus === 401) {
-                  toast.error('无权限', {
-                    description: error.message,
-                  });
-
-                  handleNoAuth();
-                } else {
-                  toast.error('请求失败!', {
-                    description: error.message,
-                  });
-                }
-              }
-            },
-          },
-          mutations: {
-            onError(error) {
-              console.error('mutations onError: ', error);
-              if (isTRPCClientError(error)) {
-                if (error.data?.httpStatus === 401) {
-                  toast.error('无权限', {
-                    description: error.message,
-                  });
-                  handleNoAuth();
-                } else {
-                  toast.error('请求失败!', {
-                    description: error.message,
-                  });
-                }
-              }
+              handleTRPCError(error);
             },
           },
         },

@@ -287,9 +287,7 @@ export class FeedsService implements OnModuleInit {
         id: 'all',
         mpName: 'QZWeread-RSS All',
         mpIntro: 'QZWeread-RSS 全部文章',
-        mpCover: originUrl
-          ? `${originUrl}/favicon.ico`
-          : 'https://r2-assets.111965.xyz/qzweread-rss.png',
+        mpCover: `${originUrl}/favicon.ico`,
         status: 1,
         syncTime: 0,
         updateTime: Math.floor(Date.now() / 1e3),
