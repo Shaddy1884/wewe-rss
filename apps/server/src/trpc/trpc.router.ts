@@ -1,6 +1,9 @@
 import { INestApplication, Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
-import { TrpcService } from '@server/trpc/trpc.service';
+import {
+  TrpcService,
+  isValidWechatArticleId,
+} from '@server/trpc/trpc.service';
 import * as trpcExpress from '@trpc/server/adapters/express';
 import { TRPCError } from '@trpc/server';
 import { PrismaService } from '@server/prisma/prisma.service';
@@ -330,13 +333,13 @@ export class TrpcRouter {
         const limit = input.limit ?? 1000;
         const { cursor, mpId } = input;
 
-        const items = await this.prismaService.article.findMany({
+        const rawItems = await this.prismaService.article.findMany({
           orderBy: [
             {
               publishTime: 'desc',
             },
           ],
-          take: limit + 1,
+          take: limit * 3 + 1,
           where: mpId ? { mpId } : undefined,
           cursor: cursor
             ? {
@@ -344,6 +347,9 @@ export class TrpcRouter {
               }
             : undefined,
         });
+        const items = rawItems
+          .filter((item) => isValidWechatArticleId(item.id))
+          .slice(0, limit + 1);
         let nextCursor: typeof cursor | undefined = undefined;
         if (items.length > limit) {
           // Remove the last item and use it as next cursor

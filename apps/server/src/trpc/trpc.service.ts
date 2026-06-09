@@ -15,6 +15,10 @@ const WEREAD_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36';
 const WEREAD_MOBILE_UA = 'WeRead/5.3.4 (iPhone; iOS 14.1; Scale/2.00)';
 
+export function isValidWechatArticleId(id = '') {
+  return /^[A-Za-z0-9_-]{8,}$/.test(id) && !id.startsWith('MP_');
+}
+
 @Injectable()
 export class TrpcService {
   trpc = initTRPC.create();
@@ -271,10 +275,15 @@ export class TrpcService {
     return reviews.flatMap((r: any) => {
       const subReviews: any[] = r?.subReviews || [];
       const reviewItems = subReviews.length > 0 ? subReviews : [r];
-      return reviewItems.map((item: any) => {
+      return reviewItems.flatMap((item: any) => {
         const info = item?.review?.mpInfo || item?.mpInfo || {};
+        const id = info.originalId || info.articleId || info.id || '';
+        if (!isValidWechatArticleId(id)) {
+          return [];
+        }
+
         return {
-          id: info.originalId || '',
+          id,
           title: info.title || '',
           picUrl: info.picUrl || info.cover || '',
           publishTime: info.time || item?.review?.createTime || 0,
@@ -287,7 +296,7 @@ export class TrpcService {
     const { articles, hasMore } = await this.getMpArticles(mpId, 0);
 
     // Filter out articles with empty IDs (malformed responses)
-    const validArticles = articles.filter((a) => a.id);
+    const validArticles = articles.filter((a) => isValidWechatArticleId(a.id));
 
     if (validArticles.length > 0) {
       let results;
@@ -390,7 +399,9 @@ export class TrpcService {
         );
 
         // Save fetched articles to DB
-        const validArticles = articles.filter((a) => a.id);
+        const validArticles = articles.filter((a) =>
+          isValidWechatArticleId(a.id),
+        );
         if (validArticles.length > 0) {
           const { type } =
             this.configService.get<ConfigurationType['database']>('database')!;
