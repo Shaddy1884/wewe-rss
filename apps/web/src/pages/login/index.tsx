@@ -19,6 +19,7 @@ const LoginPage = () => {
   const from = locationState?.from?.pathname || '/';
 
   useEffect(() => {
+    setAuthCode(null);
     if (!enabledAuthCode) {
       navigate(from, { replace: true });
     }
